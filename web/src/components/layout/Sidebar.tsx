@@ -18,6 +18,7 @@ import {
   Users,
   Layers,
   TreePine,
+  Sparkles,
   Cpu,
   BarChart3,
   ArrowLeft,
@@ -31,6 +32,7 @@ const navItems = [
   { to: "/wave-model", label: "Wave Attenuation", icon: Waves },
   { to: "/map", label: "Spatial Map", icon: MapPin },
   { to: "/species", label: "Species Guide", icon: BookOpen },
+  { to: "/ai-companion", label: "AI Companion", icon: Sparkles },
   { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
 

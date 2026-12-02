@@ -33,6 +33,15 @@ class Settings(BaseSettings):
         description="Supabase JWT secret for verifying auth tokens",
     )
 
+    # Groq-hosted language model. Keep this key server-side only.
+    groq_api_key: str = Field(default="", description="Groq API key for the AI companion")
+
+    # Azure Speech text-to-speech. Keep the subscription key server-side only.
+    azure_speech_key: str = Field(default="", description="Azure Speech resource key")
+    azure_speech_region: str = Field(default="", description="Azure Speech resource region")
+    azure_speech_voice: str = Field(default="en-US-AriaNeural")
+    azure_speech_style: str = Field(default="friendly")
+
     # ── Object Storage (S3-compatible) ─────────────────────────
     s3_endpoint_url: str = Field(default="")
     s3_access_key: str = Field(default="")

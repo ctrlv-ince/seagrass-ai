@@ -25,6 +25,7 @@ const WaveModel = lazy(() => import("./pages/WaveModel").then((m) => ({ default:
 const MapView = lazy(() => import("./pages/MapView").then((m) => ({ default: m.MapView })));
 const Species = lazy(() => import("./pages/Species").then((m) => ({ default: m.Species })));
 const Settings = lazy(() => import("./pages/Settings").then((m) => ({ default: m.Settings })));
+const AICompanion = lazy(() => import("./pages/AICompanion").then((m) => ({ default: m.AICompanion })));
 
 // Admin Portal Pages (Lazy)
 const AdminDashboard = lazy(() => import("./pages/admin/AdminDashboard").then((m) => ({ default: m.AdminDashboard })));
@@ -135,6 +136,16 @@ export default function App() {
                   <ProtectedRoute>
                     <Layout>
                       <Settings />
+                    </Layout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/ai-companion"
+                element={
+                  <ProtectedRoute>
+                    <Layout>
+                      <AICompanion />
                     </Layout>
                   </ProtectedRoute>
                 }
