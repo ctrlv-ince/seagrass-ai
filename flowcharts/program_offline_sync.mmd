@@ -1,0 +1,62 @@
+flowchart TD
+    START([START:<br/>App Launched or<br/>Network Restored])
+
+    COUNT["Count Pending Items<br/>in Local SQLite<br/>(Surveys + Images)"]
+
+    HAS_PENDING{"Pending<br/>Items > 0?"}
+    NOTHING([END:<br/>Nothing to Sync])
+
+    SET_SYNCING["Set isSyncing = true"]
+
+    %% ── Sync Surveys ──
+    FETCH_SURVEYS["Fetch Pending Surveys<br/>from SQLite"]
+    LOOP_S{"More Unsynced<br/>Surveys?"}
+
+    POST_SURVEY["POST /api/v1/surveys<br/>Send Survey Data<br/>(title, description,<br/>surveyor, location, GPS)"]
+
+    S_OK{"Server Returned<br/>Survey ID?"}
+    MARK_S[("Mark Survey Synced<br/>Store remote_id<br/>in SQLite")]
+    S_FAIL["Log Warning<br/>Skip to Next"]
+
+    %% ── Sync Images ──
+    FETCH_IMAGES["Fetch Pending Images<br/>from SQLite"]
+    LOOP_I{"More Unsynced<br/>Images?"}
+
+    GET_PARENT["Lookup Parent Survey<br/>in Local SQLite"]
+    HAS_REMOTE{"Parent Has<br/>remote_id?"}
+    SKIP_IMG["Skip Image<br/>(Parent Not Synced Yet)"]
+
+    BUILD_FORM["Build Multipart FormData<br/>• file: { uri, name, type }<br/>• latitude (if available)<br/>• longitude (if available)"]
+
+    POST_IMG["POST /surveys/{remote_id}/images<br/>Upload Image to Server"]
+
+    I_OK{"Server Returned<br/>Image ID?"}
+    MARK_I[("Mark Image Synced<br/>Store remote_id<br/>in SQLite")]
+    I_FAIL["Log Warning<br/>Skip to Next"]
+
+    %% ── Finish ──
+    UPDATE_TIME["Set lastSyncAt<br/>= Current Time"]
+    REFRESH["Refresh Pending<br/>Count"]
+    CLEAR_FLAG["Set isSyncing = false"]
+
+    FINISH([END:<br/>Sync Complete])
+
+    %% ── Connections ──
+    START --> COUNT --> HAS_PENDING
+    HAS_PENDING -- "No" --> NOTHING
+    HAS_PENDING -- "Yes" --> SET_SYNCING --> FETCH_SURVEYS --> LOOP_S
+
+    LOOP_S -- "Yes" --> POST_SURVEY --> S_OK
+    S_OK -- "Yes" --> MARK_S --> LOOP_S
+    S_OK -- "No" --> S_FAIL --> LOOP_S
+
+    LOOP_S -- "No" --> FETCH_IMAGES --> LOOP_I
+
+    LOOP_I -- "Yes" --> GET_PARENT --> HAS_REMOTE
+    HAS_REMOTE -- "No" --> SKIP_IMG --> LOOP_I
+    HAS_REMOTE -- "Yes" --> BUILD_FORM --> POST_IMG --> I_OK
+    I_OK -- "Yes" --> MARK_I --> LOOP_I
+    I_OK -- "No" --> I_FAIL --> LOOP_I
+
+    LOOP_I -- "No" --> UPDATE_TIME --> REFRESH --> CLEAR_FLAG --> FINISH
+

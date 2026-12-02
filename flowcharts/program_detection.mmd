@@ -1,0 +1,79 @@
+flowchart TD
+    START([START])
+
+    INPUT[/"User Uploads Quadrat Photo<br/>• Image file (JPEG / PNG)<br/>• Water Depth (m)<br/>• Wave Height H₀ (m)<br/>• Wave Period T (s)<br/>• Meadow Width (m)"/]
+
+    CHECK_TYPE{"Is file type<br/>image/*?"}
+    ERR_TYPE["Return 400:<br/>Not an image file"]
+
+    CHECK_EMPTY{"Is file<br/>empty?"}
+    ERR_EMPTY["Return 400:<br/>File is empty"]
+
+    LOAD["Open Image with Pillow<br/>Convert to RGB<br/>Get dimensions (W × H)"]
+
+    MODE{"YOLOv11 Model<br/>Loaded?"}
+
+    %% ── Production Path ──
+    YOLO_RUN["Run YOLOv11 Inference<br/>model.predict(image)"]
+    YOLO_PARSE["Parse Bounding Boxes,<br/>Class Labels, Confidences"]
+
+    %% ── Heuristic Path ──
+    NP_ARRAY["Convert Image to<br/>NumPy float32 Array"]
+    CALC_EXG["Compute Excess Green Index<br/>ExG = 2G − R − B"]
+    GREEN_MASK["Apply Green Pixel Mask<br/>g > r×0.95 ∧ g > b×0.90<br/>∧ 35 < g < 230"]
+    CALC_COV["Coverage % =<br/>Green Pixels ÷ Total Pixels"]
+
+    COV_RANGE{"5% ≤ Coverage<br/>≤ 95%?"}
+    USE_REAL["Use Measured<br/>Coverage Value"]
+    USE_HASH["Apply Hash-Based<br/>Default Coverage"]
+
+    SELECT_SP["Select Species from<br/>Indo-Pacific Reference Catalog<br/>(5 known species)"]
+
+    MORPHO["Compute Morphometrics<br/>• Shoot Density (shoots/m²)<br/>• Blade Length (cm)<br/>• Blade Width (cm)"]
+
+    GEN_BBOX["Generate Bounding Boxes<br/>for Detected Patches<br/>(2–5 boxes based on coverage)"]
+
+    %% ── Wave Attenuation ──
+    WAVE_TITLE["Calculate Wave Attenuation<br/>Mendez & Losada 2004"]
+    SOLVE_K["Solve Dispersion Relation<br/>ω² = g·k·tanh(k·h)<br/>Newton-Raphson, 15 iterations"]
+    CANOPY["Effective Canopy Height<br/>l_e = min(blade_length, depth)"]
+    DAMPING["Compute Damping Coefficient k_d<br/>= (4/9π)·C_D·b_v·N·k<br/>× f(sinh terms)"]
+    WAVE_HT["Wave Height at Meadow Edge<br/>H(x) = H₀ / (1 + k_d·H₀·x)"]
+    ENERGY["Energy Attenuation %<br/>= (1 − H²/H₀²) × 100"]
+    CONF["Confidence Bounds<br/>C_D ± 20%"]
+    PROFILE["Generate Decay Profile<br/>at 0, 10, 25, 50, 75,<br/>100, 150, 200 m"]
+
+    %% ── Optional Survey Attachment ──
+    HAS_SID{"survey_id<br/>provided?"}
+    SV_EXISTS{"Survey exists<br/>in database?"}
+    UPLOAD_S3["Upload Image to<br/>Supabase Storage"]
+    SAVE_REC[("Save SurveyImage<br/>Record to Database")]
+
+    %% ── Output ──
+    RESPONSE[/"Return JSON Response<br/>• status, model_mode<br/>• species & confidence<br/>• coverage_percent<br/>• blade_length_cm<br/>• shoot_density_m2<br/>• detections[] (bboxes)<br/>• wave_attenuation {<br/>    energy_damping_pct,<br/>    height_reduction_pct,<br/>    transmitted_wave_height,<br/>    decay_curve[]<br/>  }<br/>• image_id, image_url"/]
+
+    FINISH([END])
+
+    %% ── Connections ──
+    START --> INPUT --> CHECK_TYPE
+    CHECK_TYPE -- "No" --> ERR_TYPE --> FINISH
+    CHECK_TYPE -- "Yes" --> CHECK_EMPTY
+    CHECK_EMPTY -- "Yes" --> ERR_EMPTY --> FINISH
+    CHECK_EMPTY -- "No" --> LOAD --> MODE
+
+    MODE -- "Yes (Production)" --> YOLO_RUN --> YOLO_PARSE --> WAVE_TITLE
+    MODE -- "No (Heuristic)" --> NP_ARRAY --> CALC_EXG --> GREEN_MASK --> CALC_COV --> COV_RANGE
+    COV_RANGE -- "Yes" --> USE_REAL --> SELECT_SP
+    COV_RANGE -- "No" --> USE_HASH --> SELECT_SP
+    SELECT_SP --> MORPHO --> GEN_BBOX --> WAVE_TITLE
+
+    WAVE_TITLE --> SOLVE_K --> CANOPY --> DAMPING --> WAVE_HT --> ENERGY --> CONF --> PROFILE
+
+    PROFILE --> HAS_SID
+    HAS_SID -- "No" --> RESPONSE
+    HAS_SID -- "Yes" --> SV_EXISTS
+    SV_EXISTS -- "No" --> RESPONSE
+    SV_EXISTS -- "Yes" --> UPLOAD_S3 --> SAVE_REC --> RESPONSE
+
+    RESPONSE --> FINISH
+

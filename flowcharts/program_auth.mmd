@@ -1,0 +1,85 @@
+flowchart TD
+    START([START:<br/>API Request Received])
+
+    HAS_TOKEN{"Bearer Token<br/>Present?"}
+
+    IS_DEMO{"Token Starts<br/>with 'demo'?"}
+
+    JWT_SECRET{"Supabase JWT<br/>Secret Configured?"}
+
+    DEBUG{"Debug Mode<br/>Enabled?"}
+
+    ERR_401_MISSING["Return 401:<br/>Missing Authorization"]
+
+    DEMO_USER["Get or Create<br/>Demo Admin User"]
+
+    DECODE["Decode JWT Token<br/>HS256 + Supabase Secret"]
+
+    TOKEN_VALID{"Token<br/>Valid?"}
+    ERR_401_INVALID["Return 401:<br/>Invalid Token"]
+
+    HAS_SUB{"Has 'sub'<br/>Claim?"}
+    ERR_401_SUB["Return 401:<br/>Missing Subject"]
+
+    PARSE_UUID{"Valid UUID<br/>Format?"}
+    ERR_401_UUID["Return 401:<br/>Invalid UUID"]
+
+    EXTRACT["Extract User Metadata<br/>• auth_user_id<br/>• email<br/>• full_name<br/>• role"]
+
+    LOOKUP{"User Profile<br/>Exists in DB?"}
+
+    CREATE_PROFILE["Create New<br/>UserProfile Record"]
+    COMMIT[("Commit to<br/>Database")]
+    COMMIT_OK{"Commit<br/>Succeeded?"}
+    ROLLBACK["Rollback & Re-fetch<br/>(Handle Concurrent Insert)"]
+
+    ACTIVE{"User Account<br/>is Active?"}
+    ERR_403_INACTIVE["Return 403:<br/>Account Deactivated"]
+
+    ADMIN_REQUIRED{"Endpoint Requires<br/>Admin Role?"}
+
+    IS_ADMIN{"user.role<br/>== 'admin'?"}
+    ERR_403_ADMIN["Return 403:<br/>Admin Required"]
+
+    PROCEED([AUTHORIZED:<br/>Proceed to Endpoint])
+
+    %% ── Connections ──
+    START --> HAS_TOKEN
+
+    HAS_TOKEN -- "No" --> JWT_SECRET
+    HAS_TOKEN -- "Yes" --> IS_DEMO
+
+    IS_DEMO -- "Yes" --> DEMO_USER
+    IS_DEMO -- "No" --> DECODE
+
+    JWT_SECRET -- "Not Configured" --> DEBUG
+    JWT_SECRET -- "Configured" --> ERR_401_MISSING
+
+    DEBUG -- "Yes" --> DEMO_USER
+    DEBUG -- "No" --> ERR_401_MISSING
+
+    DECODE --> TOKEN_VALID
+    TOKEN_VALID -- "No" --> ERR_401_INVALID
+    TOKEN_VALID -- "Yes" --> HAS_SUB
+
+    HAS_SUB -- "No" --> ERR_401_SUB
+    HAS_SUB -- "Yes" --> PARSE_UUID
+
+    PARSE_UUID -- "No" --> ERR_401_UUID
+    PARSE_UUID -- "Yes" --> EXTRACT --> LOOKUP
+
+    LOOKUP -- "Yes" --> ACTIVE
+    LOOKUP -- "No" --> CREATE_PROFILE --> COMMIT --> COMMIT_OK
+    COMMIT_OK -- "Yes" --> ACTIVE
+    COMMIT_OK -- "No" --> ROLLBACK --> ACTIVE
+
+    DEMO_USER --> ACTIVE
+
+    ACTIVE -- "No" --> ERR_403_INACTIVE
+    ACTIVE -- "Yes" --> ADMIN_REQUIRED
+
+    ADMIN_REQUIRED -- "No" --> PROCEED
+    ADMIN_REQUIRED -- "Yes" --> IS_ADMIN
+    IS_ADMIN -- "Yes" --> PROCEED
+    IS_ADMIN -- "No" --> ERR_403_ADMIN
+

@@ -1,0 +1,94 @@
+flowchart TD
+    START([START])
+
+    PLATFORM{"User on Web<br/>or Mobile?"}
+
+    %% ── Web Path ──
+    W_AUTH["Authenticate via<br/>Supabase JWT"]
+    W_INPUT[/"Enter Survey Details<br/>• Title<br/>• Location Name<br/>• Surveyor Name<br/>• GPS Coordinates"/]
+    W_SUBMIT["POST /api/v1/surveys"]
+
+    %% ── Mobile Path ──
+    M_GPS["Auto-Capture GPS<br/>via Device Location"]
+    M_INPUT[/"Enter Survey Details<br/>+ Auto-Captured GPS"/]
+    M_SAVE_LOCAL[("Save to Local<br/>SQLite Database")]
+    M_ONLINE{"Device<br/>Online?"}
+    M_QUEUE["Queue for<br/>Offline Sync"]
+    M_SYNC["Sync to Backend<br/>via REST API"]
+
+    %% ── Backend Processing ──
+    VALIDATE["Process and Validate<br/>Survey Data"]
+    VALID{"Data<br/>Valid?"}
+    ERR_422["Return 422:<br/>Validation Error"]
+
+    HAS_GPS{"GPS Coords<br/>Provided?"}
+    BUILD_GEOM["Convert to PostGIS<br/>SRID=4326 POINT Geometry"]
+
+    SAVE_DB[("Insert Survey into<br/>PostgreSQL + PostGIS")]
+    INVALIDATE["Invalidate Map<br/>Cache Entries"]
+
+    %% ── Add Transect ──
+    ADD_TR{"Add<br/>Transect?"}
+    TR_INPUT[/"Enter Transect Data<br/>• Name<br/>• Start Lat/Lng<br/>• End Lat/Lng"/]
+    TR_GEOM["Build PostGIS<br/>LINESTRING Geometry"]
+    TR_SAVE[("Save Transect<br/>to Database")]
+
+    %% ── Add Quadrat ──
+    ADD_QD{"Add Quadrat<br/>Along Transect?"}
+    QD_INPUT[/"Enter Quadrat Data<br/>• Position Along Transect<br/>• Latitude / Longitude<br/>• Coverage %<br/>• Species ID"/]
+    QD_GEOM["Build PostGIS<br/>POINT Geometry"]
+    QD_SAVE[("Save Quadrat<br/>to Database")]
+
+    %% ── Upload Photo ──
+    ADD_PHOTO{"Upload Field<br/>Photo?"}
+    PHOTO_INPUT[/"Capture or Select<br/>Quadrat Photo"/]
+    PHOTO_READ["Read File Content"]
+    PHOTO_EMPTY{"File<br/>Empty?"}
+    PHOTO_ERR["Return 400:<br/>Empty File"]
+    PHOTO_KEY["Generate Storage Key<br/>surveys/{id}/{uuid}.ext"]
+    PHOTO_UPLOAD["Upload to<br/>Supabase Storage"]
+    PHOTO_URL["Get Public CDN URL"]
+    PHOTO_SAVE[("Save SurveyImage<br/>Record to PostgreSQL")]
+
+    %% ── Run Detection ──
+    RUN_AI{"Run AI<br/>Detection?"}
+    AI_DETECT["POST /api/v1/detections/analyze<br/>(See Detection Flowchart)"]
+
+    %% ── Map Visualization ──
+    VIEW_MAP{"View on<br/>Map?"}
+    FETCH_GEO["Fetch GeoJSON Layers<br/>• Survey Points<br/>• Transect Lines<br/>• Quadrat Observations"]
+    RENDER_MAP["Render on GIS Map<br/>Leaflet / MapLibre GL"]
+
+    FINISH([END])
+
+    %% ── Connections ──
+    START --> PLATFORM
+    PLATFORM -- "Web" --> W_AUTH --> W_INPUT --> W_SUBMIT --> VALIDATE
+    PLATFORM -- "Mobile" --> M_GPS --> M_INPUT --> M_SAVE_LOCAL --> M_ONLINE
+    M_ONLINE -- "No" --> M_QUEUE -. "When online" .-> M_SYNC
+    M_ONLINE -- "Yes" --> M_SYNC --> VALIDATE
+
+    VALIDATE --> VALID
+    VALID -- "No" --> ERR_422 --> FINISH
+    VALID -- "Yes" --> HAS_GPS
+    HAS_GPS -- "Yes" --> BUILD_GEOM --> SAVE_DB
+    HAS_GPS -- "No" --> SAVE_DB
+    SAVE_DB --> INVALIDATE --> ADD_TR
+
+    ADD_TR -- "Yes" --> TR_INPUT --> TR_GEOM --> TR_SAVE --> ADD_QD
+    ADD_TR -- "No" --> ADD_PHOTO
+
+    ADD_QD -- "Yes" --> QD_INPUT --> QD_GEOM --> QD_SAVE --> ADD_QD
+    ADD_QD -- "No" --> ADD_PHOTO
+
+    ADD_PHOTO -- "Yes" --> PHOTO_INPUT --> PHOTO_READ --> PHOTO_EMPTY
+    PHOTO_EMPTY -- "Yes" --> PHOTO_ERR --> FINISH
+    PHOTO_EMPTY -- "No" --> PHOTO_KEY --> PHOTO_UPLOAD --> PHOTO_URL --> PHOTO_SAVE --> RUN_AI
+    ADD_PHOTO -- "No" --> VIEW_MAP
+
+    RUN_AI -- "Yes" --> AI_DETECT --> VIEW_MAP
+    RUN_AI -- "No" --> VIEW_MAP
+
+    VIEW_MAP -- "Yes" --> FETCH_GEO --> RENDER_MAP --> FINISH
+    VIEW_MAP -- "No" --> FINISH
+

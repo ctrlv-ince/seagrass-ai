@@ -1,0 +1,135 @@
+flowchart TD
+    START([START])
+
+    INIT["Initialize System<br/>(FastAPI Server, Database<br/>Connection, AI Model,<br/>Storage Service)"]
+
+    SELF_CHECK["System and Service<br/>Self-Check"]
+
+    ALL_OK{"All Systems<br/>Working?"}
+
+    DISPLAY_ERR["Display Error<br/>Message / Log"]
+    RETRY["Retry Connection<br/>or Restart Service"]
+
+    WAIT_REQ[/"Receive User Request<br/>(Web App / Mobile App)"/]
+
+    AUTH_CHECK{"User<br/>Authenticated?"}
+    LOGIN["User Logs In<br/>(Supabase JWT / Demo)"]
+    VERIFY_TOKEN["Verify JWT Token<br/>& Load User Profile"]
+    TOKEN_VALID{"Token<br/>Valid?"}
+    REJECT_AUTH["Return 401<br/>Unauthorized"]
+
+    REQ_TYPE{"Request<br/>Type?"}
+
+    %% ── Survey Branch ──
+    SURVEY_INPUT[/"Receive Survey Data<br/>• Title, Location Name<br/>• Surveyor Name<br/>• GPS Coordinates"/]
+    VALIDATE_SURVEY["Process and Validate<br/>Survey Data"]
+    SURVEY_VALID{"Data<br/>Valid?"}
+    LOG_SURVEY_ERR["Log Error<br/>(Return 422)"]
+    STORE_SURVEY[("Store Survey Data<br/>in PostgreSQL<br/>+ PostGIS")]
+    INVALIDATE_CACHE_S["Invalidate Map<br/>Cache Entries"]
+
+    %% ── Detection Branch ──
+    IMG_INPUT[/"Receive Image Upload<br/>• Quadrat Photo (JPEG/PNG)<br/>• Water Depth, Wave Height<br/>• Wave Period, Meadow Width"/]
+    VALIDATE_IMG["Validate Image File<br/>(Type, Size, Format)"]
+    IMG_VALID{"Image<br/>Valid?"}
+    LOG_IMG_ERR["Log Error<br/>(Return 400)"]
+
+    MODEL_CHECK{"YOLOv11 Model<br/>Loaded?"}
+    YOLO_DETECT["Run YOLOv11 Inference<br/>(Production Mode)"]
+    HEURISTIC["Run ExG Heuristic<br/>Analysis (Simulation Mode)"]
+
+    SPECIES_RESULT["Species Classification<br/>& Coverage % Extracted"]
+
+    WAVE_CALC["Calculate Wave Attenuation<br/>(Mendez & Losada 2004)"]
+    WAVE_RESULT["Wave Energy Damping %<br/>& Height Reduction Computed"]
+
+    HAS_SURVEY_ID{"Survey ID<br/>Provided?"}
+    UPLOAD_STORAGE[("Upload Image to<br/>Supabase Storage")]
+    SAVE_IMG_REC[("Save Image Record<br/>to Database")]
+
+    BUILD_RESPONSE[/"Build JSON Response<br/>• Species & Confidence<br/>• Coverage %, Morphometrics<br/>• Bounding Boxes<br/>• Wave Attenuation Results"/]
+
+    %% ── Wave Model Branch ──
+    WAVE_INPUT[/"Receive Wave Parameters<br/>• Seagrass Density<br/>• Blade Length<br/>• Water Depth, Wave Height<br/>• Wave Period"/]
+    CACHE_CHECK{"Result in<br/>Cache?"}
+    RETURN_CACHED["Return Cached<br/>Prediction"]
+    COMPUTE_WAVE["Compute Dispersion Relation<br/>& Damping Coefficient"]
+    SAVE_PREDICTION[("Save Prediction<br/>to Database")]
+
+    %% ── Map Branch ──
+    SPATIAL_QUERY["Run PostGIS<br/>Spatial Query"]
+    BUILD_GEOJSON["Build GeoJSON<br/>FeatureCollection"]
+
+    %% ── Companion Branch ──
+    GROQ_KEY{"Groq API Key<br/>Configured?"}
+    COMPANION_ERR["Return 503<br/>Not Configured"]
+    CALL_LLM["Send to Groq LLM API<br/>(System Prompt + Context)"]
+    LLM_OK{"Response<br/>Received?"}
+    LLM_ERR["Return 502<br/>Service Error"]
+    PARSE_REPLY["Extract Reply<br/>from LLM Response"]
+
+    %% ── Send Response & Monitor ──
+    SEND_RESPONSE["Send Response to<br/>Client (Web / Mobile)"]
+
+    CHECK_STATUS["Check System Health<br/>& Resource Status"]
+    ANY_ISSUE{"Any Service<br/>Degraded?"}
+    SEND_ALERT["Log Alert &<br/>Notify Admin"]
+
+    CONTINUE{"Continue<br/>Monitoring?"}
+    FINISH([END])
+
+    %% ── Main Flow ──
+    START --> INIT --> SELF_CHECK --> ALL_OK
+
+    ALL_OK -- "No" --> DISPLAY_ERR --> RETRY --> SELF_CHECK
+    ALL_OK -- "Yes" --> WAIT_REQ
+
+    WAIT_REQ --> AUTH_CHECK
+    AUTH_CHECK -- "No" --> LOGIN --> VERIFY_TOKEN --> TOKEN_VALID
+    AUTH_CHECK -- "Yes" --> REQ_TYPE
+    TOKEN_VALID -- "No" --> REJECT_AUTH --> WAIT_REQ
+    TOKEN_VALID -- "Yes" --> REQ_TYPE
+
+    REQ_TYPE -- "Create/Manage<br/>Survey" --> SURVEY_INPUT
+    REQ_TYPE -- "AI Image<br/>Detection" --> IMG_INPUT
+    REQ_TYPE -- "Wave Attenuation<br/>Prediction" --> WAVE_INPUT
+    REQ_TYPE -- "View Map /<br/>GeoJSON" --> SPATIAL_QUERY
+    REQ_TYPE -- "AI Companion<br/>Chat" --> GROQ_KEY
+
+    %% Survey path
+    SURVEY_INPUT --> VALIDATE_SURVEY --> SURVEY_VALID
+    SURVEY_VALID -- "No" --> LOG_SURVEY_ERR --> SEND_RESPONSE
+    SURVEY_VALID -- "Yes" --> STORE_SURVEY --> INVALIDATE_CACHE_S --> SEND_RESPONSE
+
+    %% Detection path
+    IMG_INPUT --> VALIDATE_IMG --> IMG_VALID
+    IMG_VALID -- "No" --> LOG_IMG_ERR --> SEND_RESPONSE
+    IMG_VALID -- "Yes" --> MODEL_CHECK
+    MODEL_CHECK -- "Yes" --> YOLO_DETECT --> SPECIES_RESULT
+    MODEL_CHECK -- "No" --> HEURISTIC --> SPECIES_RESULT
+    SPECIES_RESULT --> WAVE_CALC --> WAVE_RESULT --> HAS_SURVEY_ID
+    HAS_SURVEY_ID -- "Yes" --> UPLOAD_STORAGE --> SAVE_IMG_REC --> BUILD_RESPONSE
+    HAS_SURVEY_ID -- "No" --> BUILD_RESPONSE
+    BUILD_RESPONSE --> SEND_RESPONSE
+
+    %% Wave model path
+    WAVE_INPUT --> CACHE_CHECK
+    CACHE_CHECK -- "Yes" --> RETURN_CACHED --> SEND_RESPONSE
+    CACHE_CHECK -- "No" --> COMPUTE_WAVE --> SAVE_PREDICTION --> SEND_RESPONSE
+
+    %% Map path
+    SPATIAL_QUERY --> BUILD_GEOJSON --> SEND_RESPONSE
+
+    %% Companion path
+    GROQ_KEY -- "No" --> COMPANION_ERR --> SEND_RESPONSE
+    GROQ_KEY -- "Yes" --> CALL_LLM --> LLM_OK
+    LLM_OK -- "No" --> LLM_ERR --> SEND_RESPONSE
+    LLM_OK -- "Yes" --> PARSE_REPLY --> SEND_RESPONSE
+
+    %% Monitoring loop
+    SEND_RESPONSE --> CHECK_STATUS --> ANY_ISSUE
+    ANY_ISSUE -- "Yes" --> SEND_ALERT --> CONTINUE
+    ANY_ISSUE -- "No" --> CONTINUE
+    CONTINUE -- "Yes" --> WAIT_REQ
+    CONTINUE -- "No" --> FINISH
+

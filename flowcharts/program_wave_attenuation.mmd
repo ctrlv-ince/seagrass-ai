@@ -1,0 +1,60 @@
+flowchart TD
+    START([START])
+
+    INPUT[/"Receive Prediction Request<br/>• Seagrass Density (shoots/m²)<br/>• Blade Length (cm)<br/>• Water Depth (m)<br/>• Wave Height H₀ (m)<br/>• Wave Period T (s)<br/>• Survey ID (optional)"/]
+
+    CACHE_KEY["Build Cache Key from<br/>Rounded Input Parameters"]
+    CACHE_HIT{"Result in<br/>Cache?"}
+    RETURN_CACHED["Return Cached<br/>Prediction"]
+
+    SANITIZE["Sanitize Physical Parameters<br/>N ≥ 1, h ≥ 0.1,<br/>H₀ ≥ 0.05, T ≥ 1"]
+
+    OMEGA["Compute Angular Frequency<br/>ω = 2π / T"]
+
+    DISPERSION["Solve Dispersion Relation<br/>ω² = g·k·tanh(k·h)<br/>Newton-Raphson (15 iterations)"]
+    CONVERGED{"Converged?<br/>step < 1e-7"}
+    FORCE_K["Use Best Estimate<br/>k = max(k, 1e-5)"]
+
+    CANOPY["Effective Canopy Height<br/>l_e = min(h_v, h)"]
+    SUBMERGENCE["Submergence Ratio<br/>= l_e / h"]
+
+    DRAG_NOM["Nominal Drag<br/>C_D = 0.70"]
+    DRAG_LOW["Lower Bound<br/>C_D = 0.56 (−20%)"]
+    DRAG_HIGH["Upper Bound<br/>C_D = 0.84 (+20%)"]
+
+    COMPUTE_KD["Compute Damping Coefficient<br/>k_d = (4/9π)·C_D·b_v·N·k<br/>× (sinh³(kl_e) + 3·sinh(kl_e))<br/>÷ ((sinh(2kh) + 2kh)·sinh(kh))"]
+
+    WAVE_HT["Wave Height at Distance W<br/>H(W) = H₀ / (1 + k_d·H₀·W)"]
+
+    ENERGY["Energy Attenuation %<br/>= (1 − H²/H₀²) × 100"]
+    HEIGHT_RED["Height Reduction %<br/>= (1 − H/H₀) × 100"]
+
+    CONF_BOUNDS["Determine Confidence Interval<br/>from C_D ± 20% variants"]
+
+    PROFILE["Generate Decay Profile<br/>at 0, 10, 25, 50, 75,<br/>100, 150, 200 m distances"]
+
+    SAVE_DB[("Save Prediction to<br/>WaveAttenuationPrediction<br/>Table in PostgreSQL")]
+
+    CACHE_STORE["Store Result in<br/>Cache (TTL 600s)"]
+
+    OUTPUT[/"Return Prediction JSON<br/>• attenuation_percent<br/>• wave_height_reduction_percent<br/>• inshore_wave_height_m<br/>• confidence_lower<br/>• confidence_upper<br/>• model_version<br/>• raw_output {<br/>    wavenumber_k,<br/>    wavelength_m,<br/>    canopy_height_m,<br/>    submergence_ratio,<br/>    damping_factor_beta,<br/>    transect_profile[]<br/>  }"/]
+
+    FINISH([END])
+
+    %% ── Connections ──
+    START --> INPUT --> CACHE_KEY --> CACHE_HIT
+    CACHE_HIT -- "Yes" --> RETURN_CACHED --> FINISH
+    CACHE_HIT -- "No" --> SANITIZE --> OMEGA --> DISPERSION --> CONVERGED
+    CONVERGED -- "Yes" --> CANOPY
+    CONVERGED -- "No" --> FORCE_K --> CANOPY
+
+    CANOPY --> SUBMERGENCE
+
+    SUBMERGENCE --> DRAG_NOM --> COMPUTE_KD
+    SUBMERGENCE --> DRAG_LOW --> COMPUTE_KD
+    SUBMERGENCE --> DRAG_HIGH --> COMPUTE_KD
+
+    COMPUTE_KD --> WAVE_HT --> ENERGY --> HEIGHT_RED --> CONF_BOUNDS --> PROFILE
+
+    PROFILE --> SAVE_DB --> CACHE_STORE --> OUTPUT --> FINISH
+

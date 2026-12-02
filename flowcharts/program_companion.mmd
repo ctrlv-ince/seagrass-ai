@@ -1,0 +1,46 @@
+flowchart TD
+    START([START:<br/>User Sends Chat Message])
+
+    AUTH["Authenticate User<br/>(JWT / Demo Token)"]
+    AUTH_OK{"User<br/>Authenticated?"}
+    ERR_401["Return 401:<br/>Not Authenticated"]
+
+    API_KEY{"GROQ_API_KEY<br/>Configured?"}
+    ERR_503["Return 503:<br/>Companion Not Configured"]
+
+    BUILD_SYSTEM["Build System Prompt<br/>(Sprig persona +<br/>safety constraints)"]
+
+    BUILD_PAYLOAD[/"Assemble Payload<br/>• System message<br/>• App context from user<br/>• Chat history (max 20 msgs)<br/>• Temperature: 0.6<br/>• Max tokens: 500"/]
+
+    CALL_GROQ["POST to Groq API<br/>https://api.groq.com/<br/>openai/v1/chat/completions<br/>Model: openai/gpt-oss-20b"]
+
+    TIMEOUT{"Request<br/>Timed Out?<br/>(30s)"}
+    ERR_504["Return 504:<br/>Sprig Took Too Long"]
+
+    HTTP_OK{"HTTP Status<br/>2xx?"}
+    ERR_502_HTTP["Return 502:<br/>Sprig Unavailable"]
+
+    PARSE["Extract Reply from<br/>choices[0].message.content"]
+
+    HAS_REPLY{"Reply<br/>Non-Empty?"}
+    ERR_502_EMPTY["Return 502:<br/>Empty Reply"]
+
+    TRIM["Trim Whitespace<br/>from Reply"]
+
+    OUTPUT[/"Return JSON Response<br/>{ reply: string }"/]
+
+    FINISH([END])
+
+    %% ── Connections ──
+    START --> AUTH --> AUTH_OK
+    AUTH_OK -- "No" --> ERR_401 --> FINISH
+    AUTH_OK -- "Yes" --> API_KEY
+    API_KEY -- "No" --> ERR_503 --> FINISH
+    API_KEY -- "Yes" --> BUILD_SYSTEM --> BUILD_PAYLOAD --> CALL_GROQ --> TIMEOUT
+    TIMEOUT -- "Yes" --> ERR_504 --> FINISH
+    TIMEOUT -- "No" --> HTTP_OK
+    HTTP_OK -- "No" --> ERR_502_HTTP --> FINISH
+    HTTP_OK -- "Yes" --> PARSE --> HAS_REPLY
+    HAS_REPLY -- "No" --> ERR_502_EMPTY --> FINISH
+    HAS_REPLY -- "Yes" --> TRIM --> OUTPUT --> FINISH
+
